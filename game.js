@@ -63,22 +63,46 @@ const clouds = [
   { x: 700, sky: 0.58, s: 0.84, p: 18 },
 ];
 
-const SPAN = 2600;
+const SPAN = 5200;
 const critters = [
-  { kind: "fish", x: 80, depth: 0.28, color: "#ff8c69", size: 1, dir: 1, pace: 18 },
-  { kind: "fish", x: 360, depth: 0.62, color: "#ffd93d", size: 0.85, dir: -1, pace: 26 },
-  { kind: "jelly", x: 620, depth: 0.34, color: "#f0c6ff", size: 1, pace: 10 },
-  { kind: "school", x: 880, depth: 0.48, pace: 20 },
-  { kind: "fish", x: 1120, depth: 0.72, color: "#8fd6ff", size: 1.15, dir: 1, pace: 16 },
-  { kind: "star", x: 240, color: "#ff8fab" },
-  { kind: "chest", x: 1480 },
-  { kind: "crab", x: 1860, color: "#ef6a4a", pace: 8 },
-  { kind: "jelly", x: 2060, depth: 0.18, color: "#c9f4ff", size: 0.8, pace: 12 },
-  { kind: "fish", x: 1680, depth: 0.4, color: "#ff9ed2", size: 0.9, dir: -1, pace: 24 },
-  { kind: "star", x: 2280, color: "#ffe27a" },
-  { kind: "fish", x: 2460, depth: 0.58, color: "#9dffc8", size: 1, dir: 1, pace: 15 },
-  { kind: "shell", x: 980, color: "#fff1d6" },
-  { kind: "shell", x: 520, color: "#ffd0ea" },
+  { kind: "fish", x: 40, depth: 0.32, color: "#ff8c69", size: 1, dir: 1, pace: 14 },
+  { kind: "horse", x: 150, depth: 0.55, pace: 14 },
+  { kind: "star", x: 230, color: "#ff8fab" },
+  { kind: "puffer", x: 310, depth: 0.7, pace: 14 },
+  { kind: "ray", x: 420, depth: 0.4, pace: 15 },
+  { kind: "turtle", x: 540, depth: 0.58, pace: 14 },
+  { kind: "shell", x: 640, color: "#ffd0ea" },
+  { kind: "octopus", x: 730, depth: 0.34, pace: 14 },
+  { kind: "jelly", x: 860, depth: 0.2, color: "#f0c6ff", size: 1, pace: 13 },
+  { kind: "school", x: 980, depth: 0.48, pace: 15 },
+  { kind: "clown", x: 1120, depth: 0.66, dir: 1, pace: 14 },
+  { kind: "chest", x: 1240 },
+  { kind: "dolphin", x: 1380, depth: 0.18, pace: 16 },
+  { kind: "anchor", x: 1520 },
+  { kind: "fish", x: 1640, depth: 0.5, color: "#8fd6ff", size: 1.05, dir: -1, pace: 14 },
+  { kind: "dollar", x: 1760 },
+  { kind: "sub", x: 1900, depth: 0.42, pace: 14 },
+  { kind: "crab", x: 2060, color: "#ef6a4a", pace: 14 },
+  { kind: "bottle", x: 2180 },
+  { kind: "oyster", x: 2320 },
+  { kind: "turtle", x: 2460, depth: 0.36, pace: 14 },
+  { kind: "jelly", x: 2600, depth: 0.62, color: "#c9f4ff", size: 0.9, pace: 13 },
+  { kind: "horse", x: 2740, depth: 0.28, pace: 14 },
+  { kind: "star", x: 2860, color: "#ffe27a" },
+  { kind: "puffer", x: 3000, depth: 0.52, pace: 14 },
+  { kind: "octopus", x: 3160, depth: 0.7, pace: 14 },
+  { kind: "ray", x: 3320, depth: 0.3, pace: 15 },
+  { kind: "clown", x: 3480, depth: 0.46, dir: -1, pace: 14 },
+  { kind: "shell", x: 3620, color: "#fff1d6" },
+  { kind: "dolphin", x: 3780, depth: 0.22, pace: 16 },
+  { kind: "fish", x: 3940, depth: 0.6, color: "#ff9ed2", size: 0.9, dir: 1, pace: 14 },
+  { kind: "sub", x: 4120, depth: 0.38, pace: 14 },
+  { kind: "crab", x: 4280, color: "#f08a5a", pace: 14 },
+  { kind: "oyster", x: 4420 },
+  { kind: "school", x: 4580, depth: 0.34, pace: 15 },
+  { kind: "turtle", x: 4760, depth: 0.64, pace: 14 },
+  { kind: "anchor", x: 4920 },
+  { kind: "jelly", x: 5060, depth: 0.24, color: "#e7c6ff", size: 0.85, pace: 13 },
 ];
 
 function resize() {
@@ -387,7 +411,7 @@ function frame(now) {
 
   resize();
   clock += dt;
-  world += 26 * dt;
+  world += 48 * dt;
   updatePitch(now);
   refreshNoteUi();
 
@@ -570,12 +594,27 @@ function drawSeaweed(surface) {
     ctx.moveTo(x + 20, base);
     ctx.quadraticCurveTo(x + 20 + sway, base - height * 0.55, x + 16 + sway * 1.3, base - height);
     ctx.stroke();
-    if (base - height < surface + 8) continue;
-    ctx.fillStyle = "#ff7aa2";
+    const kind = Math.abs(Math.floor((x + world) / spacing)) % 4;
+    if (kind === 0) drawFan(x + 16, base);
+    else if (kind === 1) {
+      ctx.fillStyle = "#ff7aa2";
+      ctx.beginPath();
+      ctx.arc(x + 8, base - 16, 7, 0, Math.PI * 2);
+      ctx.arc(x + 18, base - 26, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function drawFan(x, base) {
+  ctx.strokeStyle = "#ff8fb8";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  for (let i = -2; i <= 2; i++) {
     ctx.beginPath();
-    ctx.arc(x + 8, base - 18, 7, 0, Math.PI * 2);
-    ctx.arc(x + 18, base - 28, 6, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(x, base);
+    ctx.quadraticCurveTo(x + i * 7, base - 18, x + i * 11, base - 34);
+    ctx.stroke();
   }
 }
 
@@ -590,18 +629,32 @@ function drawCritter(critter, surface) {
   const floor = sandTop();
   const x = screenX(critter.x, critter.pace || 12);
   if (x < -80 || x > view.w + 80) return;
-  if (critter.kind === "star" || critter.kind === "chest" || critter.kind === "crab" || critter.kind === "shell") {
+  if (critter.kind === "star" || critter.kind === "chest" || critter.kind === "crab" || critter.kind === "shell" || critter.kind === "anchor" || critter.kind === "dollar" || critter.kind === "bottle" || critter.kind === "oyster") {
     const y = floor - 8;
     if (critter.kind === "star") drawStar(x, y - 2, critter.color);
     else if (critter.kind === "chest") drawChest(x, y);
     else if (critter.kind === "crab") drawCrab(x, y - 4, critter.color);
+    else if (critter.kind === "anchor") drawAnchor(x, y);
+    else if (critter.kind === "dollar") drawDollar(x, y);
+    else if (critter.kind === "bottle") drawBottle(x, y);
+    else if (critter.kind === "oyster") drawOyster(x, y);
     else drawShell(x, y, critter.color);
     return;
   }
   const depth = critter.depth ?? 0.4;
   const y = surface + 36 + depth * Math.max(40, floor - surface - 80);
-  if (critter.kind === "fish") drawFish(x, y, critter.size || 1, critter.color, critter.dir || 1);
-  else if (critter.kind === "jelly") drawJelly(x, y, critter.size || 1, critter.color);
+  const size = critter.size || 1;
+  const dir = critter.dir || 1;
+  if (critter.kind === "fish") drawFish(x, y, size, critter.color, dir);
+  else if (critter.kind === "clown") drawClown(x, y, size, dir);
+  else if (critter.kind === "jelly") drawJelly(x, y, size, critter.color);
+  else if (critter.kind === "turtle") drawTurtle(x, y);
+  else if (critter.kind === "octopus") drawOctopus(x, y);
+  else if (critter.kind === "horse") drawSeahorse(x, y);
+  else if (critter.kind === "ray") drawRay(x, y);
+  else if (critter.kind === "puffer") drawPuffer(x, y);
+  else if (critter.kind === "dolphin") drawDolphin(x, y);
+  else if (critter.kind === "sub") drawSub(x, y);
   else drawSchool(x, y);
 }
 
@@ -719,6 +772,287 @@ function drawCrab(x, y, color) {
   ctx.beginPath();
   ctx.arc(x - 6, y - 12, 1.4, 0, Math.PI * 2);
   ctx.arc(x + 6, y - 12, 1.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawClown(x, y, s, dir) {
+  drawFish(x, y, s, "#ff9a3c", dir);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir < 0 ? -1 : 1, 1);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 14 * s, 7.5 * s, 0, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.fillRect(-4 * s, -9 * s, 3 * s, 18 * s);
+  ctx.fillRect(4 * s, -8 * s, 2.4 * s, 16 * s);
+  ctx.restore();
+}
+
+function drawTurtle(x, y) {
+  const paddle = Math.sin(clock * 3 + x) * 3;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = "#8ed9aa";
+  ctx.beginPath();
+  ctx.ellipse(-10, -4 + paddle, 8, 3.2, -0.7, 0, Math.PI * 2);
+  ctx.ellipse(8, -3 - paddle, 8, 3.2, 0.4, 0, Math.PI * 2);
+  ctx.ellipse(-4, 7, 6, 2.6, 0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#3eaf6a";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 12, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#2d8a52";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-5, -6);
+  ctx.lineTo(5, 6);
+  ctx.moveTo(5, -6);
+  ctx.lineTo(-5, 6);
+  ctx.stroke();
+  ctx.fillStyle = "#c8f0d4";
+  ctx.beginPath();
+  ctx.ellipse(13, -1, 5, 3.6, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(14.5, -1.5, 1.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawOctopus(x, y) {
+  ctx.save();
+  ctx.translate(x, y + Math.sin(clock * 1.6 + x) * 4);
+  ctx.strokeStyle = "#b86adf";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  for (let i = -2; i <= 2; i++) {
+    const sway = Math.sin(clock * 2.2 + i) * 5;
+    ctx.beginPath();
+    ctx.moveTo(i * 5, 6);
+    ctx.quadraticCurveTo(i * 7 + sway, 16, i * 4 + sway, 26);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#d992f0";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 12, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(-4, -2, 3, 0, Math.PI * 2);
+  ctx.arc(4, -2, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(-3, -2, 1.4, 0, Math.PI * 2);
+  ctx.arc(5, -2, 1.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255, 140, 166, 0.75)";
+  ctx.beginPath();
+  ctx.ellipse(-8, 3, 2.3, 1.4, 0, 0, Math.PI * 2);
+  ctx.ellipse(8, 3, 2.3, 1.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSeahorse(x, y) {
+  const bob = Math.sin(clock * 2 + x) * 5;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.strokeStyle = "#f0b43a";
+  ctx.fillStyle = "#ffd36a";
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, -8);
+  ctx.quadraticCurveTo(8, 2, 2, 12);
+  ctx.quadraticCurveTo(-4, 20, 6, 24);
+  ctx.quadraticCurveTo(12, 28, 4, 26);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(1, -12, 6, 5, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(6, -12);
+  ctx.lineTo(14, -10);
+  ctx.stroke();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(3, -13, 1.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRay(x, y) {
+  const flap = Math.sin(clock * 2.4 + x) * 4;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = "#9fd4ff";
+  ctx.beginPath();
+  ctx.moveTo(8, 0);
+  ctx.quadraticCurveTo(-6, -14 - flap, -26, flap);
+  ctx.quadraticCurveTo(-6, 14 + flap, 8, 0);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(8, 0, 9, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#9fd4ff";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(16, 0);
+  ctx.quadraticCurveTo(26, 8, 32, 1);
+  ctx.stroke();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(12, -1, 1.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPuffer(x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = "#e0b04a";
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(angle) * 10, Math.sin(angle) * 10);
+    ctx.lineTo(Math.cos(angle) * 15, Math.sin(angle) * 15);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#f6d36b";
+  ctx.beginPath();
+  ctx.arc(0, 0, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(4, -2, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(5, -2, 1.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255, 140, 166, 0.75)";
+  ctx.beginPath();
+  ctx.ellipse(1, 3, 2.2, 1.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDolphin(x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(Math.sin(clock * 1.4 + x) * 0.12);
+  ctx.fillStyle = "#7eb6ff";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 20, 8, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-4, -5);
+  ctx.lineTo(0, -14);
+  ctx.lineTo(6, -4);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-16, 1);
+  ctx.quadraticCurveTo(-28, 8, -14, 6);
+  ctx.fill();
+  ctx.fillStyle = "#eaf4ff";
+  ctx.beginPath();
+  ctx.ellipse(2, 3, 10, 3.5, -0.05, 0, Math.PI);
+  ctx.fill();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(12, -1, 1.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSub(x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = "#f2c14e";
+  roundRect(-18, -7, 36, 14, 7);
+  ctx.fill();
+  ctx.fillStyle = "#e0a82a";
+  roundRect(-4, -13, 10, 7, 2);
+  ctx.fill();
+  ctx.fillStyle = "#8fd6ff";
+  ctx.beginPath();
+  ctx.arc(8, 0, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#e0a82a";
+  ctx.beginPath();
+  ctx.moveTo(16, 0);
+  ctx.lineTo(24, -5);
+  ctx.lineTo(24, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawAnchor(x, y) {
+  ctx.strokeStyle = "#7d8b99";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(x, y - 18, 3.5, Math.PI * 0.2, Math.PI * 1.7);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, y - 14);
+  ctx.lineTo(x, y);
+  ctx.moveTo(x - 8, y - 6);
+  ctx.lineTo(x + 8, y - 6);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y - 2, 10, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+}
+
+function drawDollar(x, y) {
+  ctx.fillStyle = "#f7efe2";
+  ctx.beginPath();
+  ctx.arc(x, y - 2, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#e0cdb0";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+    ctx.moveTo(x, y - 2);
+    ctx.lineTo(x + Math.cos(angle) * 5, y - 2 + Math.sin(angle) * 5);
+  }
+  ctx.stroke();
+}
+
+function drawBottle(x, y) {
+  ctx.save();
+  ctx.translate(x, y - 6);
+  ctx.rotate(-0.6);
+  ctx.fillStyle = "rgba(186, 230, 220, 0.9)";
+  roundRect(-5, -4, 10, 16, 3);
+  ctx.fill();
+  ctx.fillStyle = "#e9fff8";
+  ctx.fillRect(-2, -12, 4, 8);
+  ctx.fillStyle = "#fff3c4";
+  ctx.fillRect(-3, 0, 6, 5);
+  ctx.restore();
+}
+
+function drawOyster(x, y) {
+  ctx.fillStyle = "#efe4d8";
+  ctx.beginPath();
+  ctx.ellipse(x, y, 12, 6, 0.15, 0, Math.PI);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x, y - 1, 11, 5, -0.2, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(x + 1, y - 1, 3, 0, Math.PI * 2);
   ctx.fill();
 }
 
