@@ -411,7 +411,7 @@ function frame(now) {
 
   resize();
   clock += dt;
-  world += 48 * dt;
+  world += 64 * dt;
   updatePitch(now);
   refreshNoteUi();
 
@@ -468,7 +468,7 @@ function draw() {
   drawSun(view.w - 68, 78, 22);
 
   drawOcean(surface);
-  drawSeaweed(surface);
+  drawSeaweed();
   for (const critter of critters) drawCritter(critter, surface);
   drawSand();
   drawWave(surface);
@@ -580,13 +580,16 @@ function drawSand() {
   ctx.fill();
 }
 
-function drawSeaweed(surface) {
+function drawSeaweed() {
   const base = sandTop();
   const spacing = 78;
-  const offset = -((world * 0.35) % spacing);
-  for (let x = offset; x < view.w + spacing; x += spacing) {
-    const height = 46 + (Math.abs(Math.floor((x + world) / spacing)) % 3) * 18;
-    const sway = Math.sin(clock * 1.6 + x * 0.08) * 10;
+  const scroll = world * 0.35;
+  const first = Math.floor(scroll / spacing) - 1;
+  const last = first + Math.ceil(view.w / spacing) + 2;
+  for (let index = first; index <= last; index++) {
+    const x = index * spacing - scroll;
+    const height = 46 + (Math.abs(index) % 3) * 18;
+    const sway = Math.sin(clock * 1.6 + index * 0.8) * 10;
     ctx.strokeStyle = height > 70 ? "#1f9a62" : "#3dbe78";
     ctx.lineWidth = 5;
     ctx.lineCap = "round";
@@ -594,7 +597,7 @@ function drawSeaweed(surface) {
     ctx.moveTo(x + 20, base);
     ctx.quadraticCurveTo(x + 20 + sway, base - height * 0.55, x + 16 + sway * 1.3, base - height);
     ctx.stroke();
-    const kind = Math.abs(Math.floor((x + world) / spacing)) % 4;
+    const kind = Math.abs(index) % 4;
     if (kind === 0) drawFan(x + 16, base);
     else if (kind === 1) {
       ctx.fillStyle = "#ff7aa2";
