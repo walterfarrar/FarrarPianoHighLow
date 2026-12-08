@@ -36,10 +36,14 @@ let practice = false;
 let audioCtx = null;
 let analyser = null;
 let micStream = null;
+let micProcessor = null;
+let micMute = null;
 let sampleBuffer = null;
+let latestSamples = null;
+let micReadyAt = 0;
 
-let lowMidi = 60;
-let highMidi = 84;
+let lowMidi = 36;
+let highMidi = 96;
 let stableMidi = null;
 let hearing = false;
 let lastHeard = -1e9;
@@ -179,41 +183,107 @@ function ensureAudio() {
 }
 
 async function enableMic() {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: { ideal: false },
-      noiseSuppression: { ideal: false },
-      autoGainControl: { ideal: false },
-      channelCount: { ideal: 1 },
-    },
-  });
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1,
+      },
+    });
+  } catch {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  }
   micStream = stream;
+  await audioCtx.resume();
+
   const source = audioCtx.createMediaStreamSource(stream);
   analyser = audioCtx.createAnalyser();
   analyser.fftSize = 4096;
   analyser.smoothingTimeConstant = 0;
   source.connect(analyser);
+
+  // Phones drop the mic stream unless it reaches the speakers.
+  // This gain is effectively silent, so the piano is not played back.
+  const mute = audioCtx.createGain();
+  mute.gain.value = 0.00001;
+  micMute = mute;
+
+  try {
+    const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    micProcessor = processor;
+    source.connect(processor);
+    processor.connect(mute);
+    processor.onaudioprocess = (event) => {
+      const input = event.inputBuffer.getChannelData(0);
+      if (!latestSamples || latestSamples.length !== input.length) {
+        latestSamples = new Float32Array(input.length);
+      }
+      latestSamples.set(input);
+    };
+  } catch {
+    analyser.connect(mute);
+  }
+  mute.connect(audioCtx.destination);
   await audioCtx.resume();
   sampleBuffer = new Float32Array(analyser.fftSize);
+  micReadyAt = performance.now();
+}
+
+function captureSamples() {
+  let best = null;
+  let bestEnergy = -1;
+  const candidates = [];
+  if (latestSamples) candidates.push(latestSamples);
+  if (analyser) {
+    if (!sampleBuffer || sampleBuffer.length !== analyser.fftSize) {
+      sampleBuffer = new Float32Array(analyser.fftSize);
+    }
+    try {
+      if (typeof analyser.getFloatTimeDomainData === "function") {
+        analyser.getFloatTimeDomainData(sampleBuffer);
+      } else {
+        const bytes = new Uint8Array(analyser.fftSize);
+        analyser.getByteTimeDomainData(bytes);
+        for (let i = 0; i < bytes.length; i++) sampleBuffer[i] = (bytes[i] - 128) / 128;
+      }
+      candidates.push(sampleBuffer);
+    } catch {
+      /* This browser cannot read analyser samples. */
+    }
+  }
+  for (const buf of candidates) {
+    let energy = 0;
+    const step = 4;
+    for (let i = 0; i < buf.length; i += step) energy += buf[i] * buf[i];
+    if (energy > bestEnergy) {
+      bestEnergy = energy;
+      best = buf;
+    }
+  }
+  return best;
 }
 
 function updatePitch(now) {
-  if (practice || !analyser || !audioCtx) return;
+  if (practice || !audioCtx) return;
+  if (audioCtx.state === "suspended") audioCtx.resume();
   if (now - lastPitchAt < 32) return;
   lastPitchAt = now;
-  analyser.getFloatTimeDomainData(sampleBuffer);
-  const minHz = Math.max(50, frequencyFromMidi(lowMidi - 12));
-  const maxHz = Math.min(3900, frequencyFromMidi(highMidi + 12));
-  const result = detectPitch(sampleBuffer, audioCtx.sampleRate, {
-    minHz,
-    maxHz,
-    rmsThreshold: 0.004,
+  const buffer = captureSamples();
+  if (!buffer) return;
+  const result = detectPitch(buffer, audioCtx.sampleRate, {
+    minHz: 50,
+    maxHz: 2800,
+    rmsThreshold: 0.0015,
+    threshold: 0.2,
   });
   lastRms = result.rms;
   lastConfidence = result.confidence;
   lastFrequency = result.frequency;
 
-  if (result.frequency && result.confidence >= 0.7) {
+  if (result.frequency && result.confidence >= 0.5) {
     const midi = Math.round(midiFromFrequency(result.frequency));
     recent.push({ midi, now });
     lastHeard = now;
@@ -244,12 +314,15 @@ function updatePitch(now) {
 function refreshNoteUi() {
   const midi = practice ? practiceMidi : stableMidi;
   const active = practice ? practiceMidi != null : hearing;
+  paintLevel();
   if (midi == null) {
     bigNote.textContent = "–";
     pillNote.textContent = "–";
     dot.classList.remove("hot");
     if (practice) listenStatus.textContent = "Drag on the sky to move the bird";
-    else if (lastRms > 0.02) listenStatus.textContent = "Heard something — try one clear note";
+    else if (audioCtx && audioCtx.state === "suspended") listenStatus.textContent = "Tap the screen once to wake the microphone";
+    else if (lastRms > 0.008) listenStatus.textContent = "Heard something — try one clear note";
+    else if (micReadyAt && performance.now() - micReadyAt > 2000) listenStatus.textContent = "Mic is on. Play louder, or hold the phone closer.";
     else listenStatus.textContent = "Play one note on the piano";
     return;
   }
@@ -271,6 +344,13 @@ function refreshNoteUi() {
 }
 
 let practiceMidi = null;
+
+function paintLevel() {
+  const bar = document.querySelector("#level-bar");
+  if (!bar) return;
+  const amount = Math.max(0, Math.min(1, lastRms / 0.12));
+  bar.style.width = `${Math.round(amount * 100)}%`;
+}
 
 function tFromMidi(midi) {
   if (midi == null) return 0.5;
@@ -817,7 +897,10 @@ for (const chip of document.querySelectorAll("[data-low]")) {
   chip.addEventListener("click", () => setRange(chip));
 }
 
-window.addEventListener("pointerdown", applyPractice);
+window.addEventListener("pointerdown", (event) => {
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  applyPractice(event);
+});
 window.addEventListener("pointermove", applyPractice);
 window.addEventListener("resize", resize);
 window.visualViewport?.addEventListener("resize", resize);

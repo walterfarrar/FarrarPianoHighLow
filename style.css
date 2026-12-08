@@ -134,6 +134,23 @@ canvas {
   text-shadow: 0 2px 8px rgba(32, 96, 150, 0.35);
 }
 
+#level {
+  width: min(180px, 46vw);
+  height: 8px;
+  margin: 10px auto 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.4);
+  overflow: hidden;
+}
+
+#level-bar {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: #3ecf6e;
+}
+
 #ui {
   position: absolute;
   z-index: 3;

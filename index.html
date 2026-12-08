@@ -9,7 +9,7 @@
   <meta name="description" content="Fly a bird through gaps. Low piano notes sink, high piano notes rise.">
   <title>Piano Bird</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body data-screen="menu">
   <canvas id="c" width="390" height="700" aria-hidden="true"></canvas>
@@ -20,12 +20,13 @@
       <span id="dot"></span>
       <span id="pill-note">–</span>
     </div>
-    <div id="range-label">C4–C6</div>
+    <div id="range-label">C2 to C7</div>
   </header>
 
   <div id="top-banner" hidden>
     <div id="big-note">–</div>
     <p id="listen-status">Play one note</p>
+    <div id="level" aria-hidden="true"><span id="level-bar"></span></div>
   </div>
 
   <main id="ui">
@@ -35,17 +36,17 @@
       <p>Low notes sink. High notes rise. Steer through the gaps.</p>
       <button id="start-mic" class="primary" type="button">Use the microphone</button>
       <button id="start-practice" class="ghost" type="button">Practice with a finger</button>
-      <p class="fine">Easy range is C4 to C6. You can change it before the pipes start. Nothing is recorded, and the game stays silent so the mic only hears the piano. One note at a time.</p>
+      <p class="fine">Every note from C2 to C7 moves the bird. You can narrow that before the pipes start. Nothing is recorded, and the game stays silent so the mic only hears the piano. One note at a time.</p>
       <p id="mic-error" class="error" hidden></p>
     </section>
 
     <section id="warmup" class="card" hidden>
       <div class="ranges" role="group" aria-label="Piano range">
-        <button type="button" data-low="60" data-high="84" data-help="C4 stays at the bottom. C6 stays at the top." class="selected" aria-pressed="true">C4–C6</button>
-        <button type="button" data-low="48" data-high="84" data-help="C3 stays at the bottom. C6 stays at the top." aria-pressed="false">C3–C6</button>
-        <button type="button" data-low="36" data-high="96" data-help="C2 stays at the bottom. C7 stays at the top." aria-pressed="false">C2–C7</button>
+        <button type="button" data-low="60" data-high="84" data-help="Every note from C4 to C6 counts. C4 is the bottom and C6 is the top." aria-pressed="false">C4 to C6</button>
+        <button type="button" data-low="48" data-high="84" data-help="Every note from C3 to C6 counts. C3 is the bottom and C6 is the top." aria-pressed="false">C3 to C6</button>
+        <button type="button" data-low="36" data-high="96" data-help="Every note from C2 to C7 counts. C2 is the bottom and C7 is the top." class="selected" aria-pressed="true">C2 to C7</button>
       </div>
-      <p id="range-help" class="fine">C4 stays at the bottom. C6 stays at the top.</p>
+      <p id="range-help" class="fine">Every note from C2 to C7 counts. C2 is the bottom and C7 is the top.</p>
       <button id="fly" class="primary" type="button">Start flying</button>
     </section>
 
@@ -60,6 +61,6 @@
 
   <pre id="debug" hidden></pre>
   <noscript>Piano Bird needs JavaScript to listen and to draw the game.</noscript>
-  <script type="module" src="game.js"></script>
+  <script type="module" src="game.js?v=2"></script>
 </body>
 </html>
