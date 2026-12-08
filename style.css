@@ -127,11 +127,12 @@ canvas {
 }
 
 #listen-status {
-  margin: 6px 16px 0;
+  margin: 6px 0 0;
   color: white;
   font-size: 16px;
   font-weight: 700;
-  text-shadow: 0 2px 8px rgba(32, 96, 150, 0.35);
+  text-align: center;
+  text-shadow: 0 2px 8px rgba(20, 60, 90, 0.45);
 }
 
 #level {

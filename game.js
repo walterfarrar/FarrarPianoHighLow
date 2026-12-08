@@ -1,26 +1,17 @@
-import { detectPitch, frequencyFromMidi, midiFromFrequency, noteLabel } from "./pitch.js";
+import { detectPitch, midiFromFrequency, noteLabel } from "./pitch.js";
 
-const GROUND = 92;
-const FIELD_MAX = 460;
+const LOW_MIDI = 21; // A0, the bottom key of an 88-key piano
+const HIGH_MIDI = 108; // C8, the top key
+const MIDDLE_C = 60;
 
 const canvas = document.querySelector("#c");
 const ctx = canvas.getContext("2d");
 const hud = document.querySelector("#hud");
-const scoreEl = document.querySelector("#score");
 const pillNote = document.querySelector("#pill-note");
 const dot = document.querySelector("#dot");
-const rangeLabel = document.querySelector("#range-label");
-const topBanner = document.querySelector("#top-banner");
-const bigNote = document.querySelector("#big-note");
 const listenStatus = document.querySelector("#listen-status");
 const menu = document.querySelector("#menu");
-const warmup = document.querySelector("#warmup");
-const over = document.querySelector("#over");
 const micError = document.querySelector("#mic-error");
-const rangeHelp = document.querySelector("#range-help");
-const overTitle = document.querySelector("#over-title");
-const overScore = document.querySelector("#over-score");
-const overBest = document.querySelector("#over-best");
 const debugEl = document.querySelector("#debug");
 const startMicBtn = document.querySelector("#start-mic");
 const debugOn = new URLSearchParams(location.search).has("debug");
@@ -28,7 +19,6 @@ const debugOn = new URLSearchParams(location.search).has("debug");
 if (debugOn) debugEl.hidden = false;
 
 const view = { w: 390, h: 700 };
-const field = { x: 0, w: 390 };
 let appliedSize = "";
 
 let state = "menu";
@@ -42,8 +32,6 @@ let sampleBuffer = null;
 let latestSamples = null;
 let micReadyAt = 0;
 
-let lowMidi = 36;
-let highMidi = 96;
 let stableMidi = null;
 let hearing = false;
 let lastHeard = -1e9;
@@ -53,44 +41,44 @@ let lastFrequency = null;
 const recent = [];
 
 let birdX = 180;
-let birdY = 220;
-let birdVX = 0;
+let birdY = 360;
 let birdVY = 0;
 let placed = false;
-let frozen = false;
 let flap = 0;
 let blink = 2.4;
-let flash = 0;
 let world = 0;
 let clock = 0;
-let score = 0;
-let best = 0;
-let alive = false;
-let spawnTimer = 0;
-let pipesSpawned = 0;
-let pipes = [];
-let particles = [];
+let knownUnder = null;
 let lastFrame = 0;
 let lastPitchAt = 0;
+let practiceMidi = null;
 
-try {
-  best = Number(localStorage.getItem("pianoBirdBest")) || 0;
-} catch {
-  best = 0;
-}
+const bubbles = [];
+const splashes = [];
 
 const clouds = [
-  { x: 30, y: 120, s: 1, p: 0.15 },
-  { x: 210, y: 70, s: 0.72, p: 0.28 },
-  { x: 390, y: 160, s: 1.05, p: 0.1 },
-  { x: 560, y: 90, s: 0.8, p: 0.22 },
+  { x: 30, sky: 0.22, s: 1, p: 14 },
+  { x: 240, sky: 0.48, s: 0.72, p: 22 },
+  { x: 470, sky: 0.3, s: 1.08, p: 11 },
+  { x: 700, sky: 0.58, s: 0.84, p: 18 },
 ];
 
-const pipeThemes = [
-  { body: "#63c96a", dark: "#34944a", light: "#d8ffd4" },
-  { body: "#49c2b8", dark: "#218a86", light: "#d7fffb" },
-  { body: "#6ec8f0", dark: "#3a94c4", light: "#e7f8ff" },
-  { body: "#f0b44a", dark: "#d4892a", light: "#fff1cc" },
+const SPAN = 2600;
+const critters = [
+  { kind: "fish", x: 80, depth: 0.28, color: "#ff8c69", size: 1, dir: 1, pace: 18 },
+  { kind: "fish", x: 360, depth: 0.62, color: "#ffd93d", size: 0.85, dir: -1, pace: 26 },
+  { kind: "jelly", x: 620, depth: 0.34, color: "#f0c6ff", size: 1, pace: 10 },
+  { kind: "school", x: 880, depth: 0.48, pace: 20 },
+  { kind: "fish", x: 1120, depth: 0.72, color: "#8fd6ff", size: 1.15, dir: 1, pace: 16 },
+  { kind: "star", x: 240, color: "#ff8fab" },
+  { kind: "chest", x: 1480 },
+  { kind: "crab", x: 1860, color: "#ef6a4a", pace: 8 },
+  { kind: "jelly", x: 2060, depth: 0.18, color: "#c9f4ff", size: 0.8, pace: 12 },
+  { kind: "fish", x: 1680, depth: 0.4, color: "#ff9ed2", size: 0.9, dir: -1, pace: 24 },
+  { kind: "star", x: 2280, color: "#ffe27a" },
+  { kind: "fish", x: 2460, depth: 0.58, color: "#9dffc8", size: 1, dir: 1, pace: 15 },
+  { kind: "shell", x: 980, color: "#fff1d6" },
+  { kind: "shell", x: 520, color: "#ffd0ea" },
 ];
 
 function resize() {
@@ -106,55 +94,35 @@ function resize() {
   canvas.width = Math.max(1, Math.round(w * dpr));
   canvas.height = Math.max(1, Math.round(h * dpr));
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  field.w = Math.min(w, FIELD_MAX);
-  field.x = (w - field.w) / 2;
 }
 
-function band() {
-  let top = 24;
-  let bottom = view.h - GROUND - 16;
-  if (state === "play") top = 118;
-  if (state === "warmup" && !topBanner.hidden) {
-    top = Math.max(top, topBanner.getBoundingClientRect().bottom + 10);
-  }
-  const card = state === "warmup" ? warmup : state === "menu" || state === "over" ? document.querySelector(`#${state}`) : null;
-  if (card && !card.hidden) {
-    bottom = Math.min(bottom, card.getBoundingClientRect().top - 12);
-  }
-  if (bottom - top < 140) {
-    top = Math.round(view.h * 0.16);
-    bottom = Math.round(view.h * 0.58);
-  }
-  return { top, bottom };
-}
-
-function playBand() {
+function travel() {
   return {
-    top: 118,
-    bottom: view.h - GROUND - 16,
+    top: state === "menu" ? 78 : 150,
+    bottom: view.h - 86,
   };
+}
+
+function yForMidi(midi) {
+  const clamped = Math.min(HIGH_MIDI, Math.max(LOW_MIDI, midi));
+  const t = (clamped - LOW_MIDI) / (HIGH_MIDI - LOW_MIDI);
+  const area = travel();
+  return area.bottom - t * (area.bottom - area.top);
+}
+
+function surfaceY() {
+  return yForMidi(MIDDLE_C);
+}
+
+function sandTop() {
+  return view.h - 64;
 }
 
 function setScreen(next) {
   state = next;
   document.body.dataset.screen = next;
   menu.hidden = next !== "menu";
-  warmup.hidden = next !== "warmup";
-  over.hidden = next !== "over";
-  hud.hidden = next !== "play";
-  topBanner.hidden = next !== "warmup";
-}
-
-function setRange(button) {
-  lowMidi = Number(button.dataset.low);
-  highMidi = Number(button.dataset.high);
-  for (const chip of document.querySelectorAll("[data-low]")) {
-    const on = chip === button;
-    chip.classList.toggle("selected", on);
-    chip.setAttribute("aria-pressed", on ? "true" : "false");
-  }
-  rangeHelp.textContent = button.dataset.help || "";
-  rangeLabel.textContent = button.textContent.trim();
+  hud.hidden = next !== "listen";
 }
 
 function showMicError(err) {
@@ -205,8 +173,6 @@ async function enableMic() {
   analyser.smoothingTimeConstant = 0;
   source.connect(analyser);
 
-  // Phones drop the mic stream unless it reaches the speakers.
-  // This gain is effectively silent, so the piano is not played back.
   const mute = audioCtx.createGain();
   mute.gain.value = 0.00001;
   micMute = mute;
@@ -274,8 +240,8 @@ function updatePitch(now) {
   const buffer = captureSamples();
   if (!buffer) return;
   const result = detectPitch(buffer, audioCtx.sampleRate, {
-    minHz: 50,
-    maxHz: 2800,
+    minHz: 25,
+    maxHz: 4500,
     rmsThreshold: 0.0015,
     threshold: 0.2,
   });
@@ -306,44 +272,17 @@ function updatePitch(now) {
       `conf ${lastConfidence.toFixed(2)}`,
       `raw ${lastFrequency ? lastFrequency.toFixed(1) + " Hz" : "–"}`,
       `note ${shown}`,
-      `range ${rangeLabel.textContent}`,
+      `keys A0–C8`,
     ].join("\n");
   }
 }
 
-function refreshNoteUi() {
-  const midi = practice ? practiceMidi : stableMidi;
-  const active = practice ? practiceMidi != null : hearing;
-  paintLevel();
-  if (midi == null) {
-    bigNote.textContent = "–";
-    pillNote.textContent = "–";
-    dot.classList.remove("hot");
-    if (practice) listenStatus.textContent = "Drag on the sky to move the bird";
-    else if (audioCtx && audioCtx.state === "suspended") listenStatus.textContent = "Tap the screen once to wake the microphone";
-    else if (lastRms > 0.008) listenStatus.textContent = "Heard something — try one clear note";
-    else if (micReadyAt && performance.now() - micReadyAt > 2000) listenStatus.textContent = "Mic is on. Play louder, or hold the phone closer.";
-    else listenStatus.textContent = "Play one note on the piano";
-    return;
-  }
-
-  let arrow = "";
-  let status = practice ? "This height is selected" : "Hold it to stay here";
-  if (midi < lowMidi) {
-    arrow = " ↓";
-    status = "Too low — the bird stays at the bottom";
-  } else if (midi > highMidi) {
-    arrow = " ↑";
-    status = "Too high — the bird stays at the top";
-  }
-  const label = noteLabel(midi) + arrow;
-  bigNote.textContent = noteLabel(midi);
-  pillNote.textContent = label;
-  listenStatus.textContent = practice ? "Drag to a new height, then start" : status;
-  dot.classList.toggle("hot", active);
+function placeWords(midi) {
+  if (midi == null) return "Middle C rests on the water";
+  if (midi < MIDDLE_C) return "Swimming";
+  if (midi > MIDDLE_C) return "Flying";
+  return "On the water";
 }
-
-let practiceMidi = null;
 
 function paintLevel() {
   const bar = document.querySelector("#level-bar");
@@ -352,159 +291,92 @@ function paintLevel() {
   bar.style.width = `${Math.round(amount * 100)}%`;
 }
 
-function tFromMidi(midi) {
-  if (midi == null) return 0.5;
-  return Math.min(1, Math.max(0, (midi - lowMidi) / (highMidi - lowMidi)));
+function refreshNoteUi() {
+  const midi = practice ? practiceMidi : stableMidi;
+  const active = midi != null;
+  paintLevel();
+  if (midi == null) {
+    pillNote.textContent = "–";
+    dot.classList.remove("hot");
+    if (practice) listenStatus.textContent = "Drag up for the sky, down for the sea";
+    else if (audioCtx && audioCtx.state === "suspended") listenStatus.textContent = "Tap the screen once to wake the microphone";
+    else if (lastRms > 0.008) listenStatus.textContent = "Heard something — try one clear note";
+    else if (micReadyAt && performance.now() - micReadyAt > 2000) listenStatus.textContent = "Mic is on. Play louder, or hold the phone closer.";
+    else listenStatus.textContent = "Middle C rests on the water";
+    return;
+  }
+  pillNote.textContent = noteLabel(midi);
+  listenStatus.textContent = practice ? "Drag to a new key" : placeWords(midi);
+  dot.classList.toggle("hot", active);
+}
+
+function birdRadius() {
+  return Math.max(22, Math.min(32, view.w * 0.072));
+}
+
+function currentMidi() {
+  if (practice) return practiceMidi;
+  return stableMidi;
 }
 
 function targetPoint() {
   if (state === "menu") {
-    const area = band();
     return {
-      x: field.x + field.w * 0.5,
-      y: area.top + (area.bottom - area.top) * 0.42 + Math.sin(clock * 2.2) * 8,
+      x: view.w * 0.5,
+      y: surfaceY() + Math.sin(clock * 2.1) * 6,
     };
   }
-  const area = state === "play" || state === "over" ? playBand() : band();
-  const midi = practice ? practiceMidi : stableMidi;
-  const t = midi == null ? 0.5 : tFromMidi(midi);
-  const radius = birdRadius();
-  const top = area.top + radius;
-  const bottom = Math.max(top + 40, area.bottom - radius);
+  const midi = currentMidi();
   return {
-    x: field.x + field.w * (state === "play" || state === "over" ? 0.28 : 0.5),
-    y: bottom - t * (bottom - top),
+    x: view.w * 0.32,
+    y: yForMidi(midi == null ? MIDDLE_C : midi),
   };
 }
 
-function birdRadius() {
-  return Math.max(22, Math.min(32, field.w * 0.072));
-}
-
-function startRun() {
-  score = 0;
-  scoreEl.textContent = "0";
-  pipes = [];
-  particles = [];
-  pipesSpawned = 0;
-  spawnTimer = 1.35;
-  alive = true;
-  frozen = false;
-  flash = 0;
-  setScreen("play");
-}
-
-function crash() {
-  if (!alive) return;
-  alive = false;
-  frozen = true;
-  flash = 0.28;
-  const prev = best;
-  if (score > best) best = score;
-  try {
-    localStorage.setItem("pianoBirdBest", String(best));
-  } catch {
-    /* private mode */
-  }
-  overTitle.textContent = score > prev && score > 0 ? "New best!" : "Bonk!";
-  overScore.textContent = score === 1 ? "1 gap" : `${score} gaps`;
-  overBest.textContent = `Best ${best}`;
-  burst(birdX, birdY, 12, ["#ffe066", "#fff6c9", "#ffb703", "#ff8fab"]);
-  setScreen("over");
-}
-
-function spawnPipe() {
-  const area = playBand();
-  const radius = birdRadius();
-  const minY = area.top + radius;
-  const maxY = area.bottom - radius;
-  const gap = Math.max(radius * 6.4, Math.min(maxY - minY - 20, (maxY - minY) * 0.5));
-  pipesSpawned += 1;
-  const room = Math.max(1, maxY - minY - gap);
-  const mid = (minY + maxY) / 2;
-  const gapY = pipesSpawned === 1 ? mid - gap / 2 : minY + Math.random() * room;
-  pipes.push({
-    x: field.x + field.w + 24,
-    w: Math.max(64, Math.min(84, field.w * 0.18)),
-    gapY,
-    gap,
-    scored: false,
-    theme: pipeThemes[(pipesSpawned - 1) % pipeThemes.length],
+function spawnBubble(x, y, r) {
+  bubbles.push({
+    x,
+    y,
+    r,
+    vy: -18 - Math.random() * 28,
+    life: 2.4 + Math.random(),
+    age: 0,
   });
+  if (bubbles.length > 40) bubbles.shift();
 }
 
-function updatePlay(dt) {
-  const speed = field.w * (0.22 + Math.min(score, 12) * 0.006);
-  world += speed * dt;
-  spawnTimer -= dt;
-  if (spawnTimer <= 0) {
-    spawnPipe();
-    const gapTravel = field.w * 0.82;
-    spawnTimer = gapTravel / speed;
-  }
-
-  const radius = birdRadius() * 0.72;
-  for (const pipe of pipes) {
-    pipe.x -= speed * dt;
-    if (!pipe.scored && pipe.x + pipe.w < birdX - radius) {
-      pipe.scored = true;
-      score += 1;
-      scoreEl.textContent = String(score);
-      scoreEl.classList.remove("pop");
-      void scoreEl.offsetWidth;
-      scoreEl.classList.add("pop");
-      burst(pipe.x + pipe.w * 0.5, pipe.gapY + pipe.gap * 0.5, 6, ["#fff", "#ffe27a", "#ffd0e0"]);
-    }
-    if (hitsPipe(birdX, birdY, radius, pipe)) crash();
-  }
-  pipes = pipes.filter((pipe) => pipe.x + pipe.w > field.x - 40);
-}
-
-function hitsPipe(x, y, r, pipe) {
-  const cap = 8;
-  const capH = 28;
-  const rects = [
-    { x: pipe.x, y: -80, w: pipe.w, h: pipe.gapY + 80 },
-    { x: pipe.x - cap, y: pipe.gapY - capH, w: pipe.w + cap * 2, h: capH },
-    { x: pipe.x - cap, y: pipe.gapY + pipe.gap, w: pipe.w + cap * 2, h: capH },
-    { x: pipe.x, y: pipe.gapY + pipe.gap, w: pipe.w, h: 1600 },
-  ];
-  return rects.some((rect) => circleRect(x, y, r, rect));
-}
-
-function circleRect(cx, cy, r, rect) {
-  const x = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
-  const y = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
-  const dx = cx - x;
-  const dy = cy - y;
-  return dx * dx + dy * dy < r * r;
-}
-
-function burst(x, y, count, colors) {
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const s = 40 + Math.random() * 140;
-    particles.push({
+function splash(x, y) {
+  for (let i = 0; i < 12; i++) {
+    splashes.push({
       x,
       y,
-      vx: Math.cos(a) * s,
-      vy: Math.sin(a) * s - 40,
-      life: 0.7 + Math.random() * 0.4,
+      vx: (Math.random() - 0.5) * 180,
+      vy: -30 - Math.random() * 110,
+      life: 0.55 + Math.random() * 0.25,
       age: 0,
-      color: colors[i % colors.length],
-      size: 3 + Math.random() * 4,
+      r: 2 + Math.random() * 2.5,
     });
   }
 }
 
-function updateParticles(dt) {
-  for (const p of particles) {
-    p.age += dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.vy += 280 * dt;
+function updateBits(dt) {
+  for (const bubble of bubbles) {
+    bubble.age += dt;
+    bubble.y += bubble.vy * dt;
+    bubble.x += Math.sin(clock * 3 + bubble.y * 0.05) * 8 * dt;
   }
-  particles = particles.filter((p) => p.age < p.life);
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    if (bubbles[i].age > bubbles[i].life || bubbles[i].y < surfaceY() - 10) bubbles.splice(i, 1);
+  }
+  for (const drop of splashes) {
+    drop.age += dt;
+    drop.x += drop.vx * dt;
+    drop.y += drop.vy * dt;
+    drop.vy += 280 * dt;
+  }
+  for (let i = splashes.length - 1; i >= 0; i--) {
+    if (splashes[i].age > splashes[i].life) splashes.splice(i, 1);
+  }
 }
 
 function frame(now) {
@@ -515,6 +387,7 @@ function frame(now) {
 
   resize();
   clock += dt;
+  world += 26 * dt;
   updatePitch(now);
   refreshNoteUi();
 
@@ -524,81 +397,86 @@ function frame(now) {
     birdY = goal.y;
     placed = true;
   }
-  if (!frozen) {
-    const prevY = birdY;
-    birdX += (goal.x - birdX) * (1 - Math.exp(-dt * 8));
-    const glide = 1 - Math.exp(-dt * 12);
-    birdY += (goal.y - birdY) * glide;
-    birdVY = dt > 0 ? (birdY - prevY) / dt : 0;
-  } else {
-    birdVY *= 0.9;
+  const prevY = birdY;
+  birdX += (goal.x - birdX) * (1 - Math.exp(-dt * 8));
+  birdY += (goal.y - birdY) * (1 - Math.exp(-dt * 5));
+  birdVY = dt > 0 ? (birdY - prevY) / dt : 0;
+
+  const under = birdY > surfaceY() + 8;
+  if (knownUnder === null) knownUnder = under;
+  else if (under !== knownUnder) {
+    splash(birdX, surfaceY());
+    knownUnder = under;
   }
 
-  if (state === "play" && alive) updatePlay(dt);
-  else world += 18 * dt;
+  if (under && Math.random() < dt * 3) spawnBubble(birdX + 16, birdY + 4, 2 + Math.random() * 3);
+  if (Math.random() < dt * 1.4) {
+    spawnBubble(Math.random() * view.w, sandTop() - 20 - Math.random() * 80, 2 + Math.random() * 4);
+  }
 
-  flap += dt * (7 + Math.min(8, Math.abs(birdVY) * 0.02));
+  flap += dt * (6 + Math.min(8, Math.abs(birdVY) * 0.015));
   blink -= dt;
   if (blink < 0) blink = 2.2 + Math.random() * 2.8;
-  if (flash > 0) flash = Math.max(0, flash - dt);
-  updateParticles(dt);
+  updateBits(dt);
   draw();
   if (debugOn) {
     debugEl.dataset.y = birdY.toFixed(1);
-    debugEl.dataset.score = String(score);
     debugEl.dataset.state = state;
-    debugEl.dataset.alive = String(alive);
+    debugEl.dataset.under = String(under);
   }
   requestAnimationFrame(frame);
 }
 
 function draw() {
-  const sky = ctx.createLinearGradient(0, 0, 0, view.h);
+  const surface = surfaceY();
+  const sky = ctx.createLinearGradient(0, 0, 0, Math.max(surface, 1));
   sky.addColorStop(0, "#6ec8ff");
-  sky.addColorStop(0.55, "#b7e6ff");
-  sky.addColorStop(1, "#e7f7ff");
+  sky.addColorStop(1, "#d9f4ff");
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, view.w, view.h);
 
   for (const cloud of clouds) {
-    const x = ((cloud.x - world * cloud.p) % (view.w + 180) + view.w + 180) % (view.w + 180) - 80;
-    drawCloud(x, cloud.y, cloud.s);
+    const span = view.w + 220;
+    const x = ((cloud.x - world * (cloud.p / 40)) % span + span) % span - 90;
+    const room = Math.max(50, surface - 90);
+    drawCloud(x, 24 + cloud.sky * room, cloud.s);
   }
-  drawSun(field.x + field.w - 62, 74, 22);
-  drawHills(view.h - GROUND - 24, 20, "#c6e9a4", world * 0.25);
-  drawHills(view.h - GROUND - 4, 14, "#9ad87a", world * 0.45);
+  drawSun(view.w - 68, 78, 22);
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(field.x, 0, field.w, view.h);
-  ctx.clip();
-  for (const pipe of pipes) drawPipe(pipe);
-  ctx.fillStyle = "rgba(70, 120, 160, 0.14)";
-  ctx.beginPath();
-  ctx.ellipse(birdX, birdY + birdRadius() * 0.95, birdRadius() * 0.7, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  drawBird(birdX, birdY, birdVY, flap, blink > 0.14);
-  for (const p of particles) {
-    ctx.globalAlpha = Math.max(0, 1 - p.age / p.life);
-    ctx.fillStyle = p.color;
+  drawOcean(surface);
+  drawSeaweed(surface);
+  for (const critter of critters) drawCritter(critter, surface);
+  drawSand();
+  drawWave(surface);
+
+  const under = birdY > surface + 8;
+  drawBird(birdX, birdY, birdVY, flap, blink > 0.14, under);
+
+  for (const bubble of bubbles) {
+    const fade = Math.max(0, 1 - bubble.age / bubble.life);
+    ctx.globalAlpha = 0.35 + fade * 0.45;
+    ctx.strokeStyle = "rgba(255,255,255,0.95)";
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y, p.size, p.size * 0.7, p.age * 4, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(bubble.x, bubble.y, bubble.r, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  ctx.restore();
-
-  drawGround(world);
-  if (flash > 0) {
-    ctx.fillStyle = `rgba(255, 90, 110, ${flash})`;
-    ctx.fillRect(0, 0, view.w, view.h);
+  ctx.fillStyle = "rgba(255,255,255,0.9)";
+  for (const drop of splashes) {
+    ctx.globalAlpha = Math.max(0, 1 - drop.age / drop.life);
+    ctx.beginPath();
+    ctx.arc(drop.x, drop.y, drop.r, 0, Math.PI * 2);
+    ctx.fill();
   }
+  ctx.globalAlpha = 1;
 }
 
 function drawSun(x, y, r) {
+  if (y > surfaceY() - r - 8) return;
   ctx.save();
   ctx.translate(x, y);
-  ctx.strokeStyle = "rgba(255, 205, 80, 0.9)";
+  ctx.strokeStyle = "rgba(255, 210, 90, 0.95)";
   ctx.lineWidth = 4;
   ctx.lineCap = "round";
   for (let i = 0; i < 8; i++) {
@@ -626,6 +504,7 @@ function drawSun(x, y, r) {
 }
 
 function drawCloud(x, y, s) {
+  if (y > surfaceY() - 10) return;
   ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
   ctx.beginPath();
   ctx.arc(x, y, 18 * s, 0, Math.PI * 2);
@@ -635,83 +514,224 @@ function drawCloud(x, y, s) {
   ctx.fill();
 }
 
-function drawHills(base, amp, color, scroll) {
-  ctx.fillStyle = color;
+function drawOcean(surface) {
+  const g = ctx.createLinearGradient(0, surface, 0, view.h);
+  g.addColorStop(0, "#67d7f2");
+  g.addColorStop(0.35, "#1f86cc");
+  g.addColorStop(1, "#0b4c86");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, surface - 6, view.w, view.h - surface + 6);
+}
+
+function drawWave(surface) {
+  ctx.strokeStyle = "rgba(255,255,255,0.92)";
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(0, view.h);
-  ctx.lineTo(0, base);
-  for (let x = 0; x <= view.w + 20; x += 16) {
-    const y = base - Math.sin((x + scroll) * 0.012) * amp - Math.sin((x + scroll) * 0.004 + 1.2) * amp * 0.45;
-    ctx.lineTo(x, y);
+  for (let x = 0; x <= view.w; x += 8) {
+    const y = surface + Math.sin((x + world * 0.9) * 0.04) * 5 + Math.sin((x - world * 0.4) * 0.015) * 2;
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
   }
-  ctx.lineTo(view.w, view.h);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.35)";
+  ctx.lineWidth = 8;
+  ctx.stroke();
+}
+
+function drawSand() {
+  const y = sandTop();
+  ctx.fillStyle = "#f0d0a2";
+  ctx.fillRect(0, y, view.w, view.h - y);
+  ctx.fillStyle = "#e7c08a";
+  const bump = 18;
+  const offset = -((world * 0.35) % bump);
+  ctx.beginPath();
+  ctx.moveTo(0, y + 10);
+  for (let x = offset; x < view.w + bump; x += bump) {
+    ctx.lineTo(x + 8, y - 4);
+    ctx.lineTo(x + bump, y + 10);
+  }
+  ctx.lineTo(view.w, y + 16);
+  ctx.lineTo(0, y + 16);
   ctx.fill();
 }
 
-function drawGround(scroll) {
-  const y = view.h - GROUND;
-  ctx.fillStyle = "#e7b578";
-  ctx.fillRect(0, y + 26, view.w, GROUND);
-  ctx.fillStyle = "#5ebe57";
-  ctx.fillRect(0, y + 8, view.w, 24);
-  ctx.fillStyle = "#8ed56a";
-  const tuft = 22;
-  const offset = -((scroll * 0.7) % tuft);
-  for (let x = offset; x < view.w + tuft; x += tuft) {
+function drawSeaweed(surface) {
+  const base = sandTop();
+  const spacing = 78;
+  const offset = -((world * 0.35) % spacing);
+  for (let x = offset; x < view.w + spacing; x += spacing) {
+    const height = 46 + (Math.abs(Math.floor((x + world) / spacing)) % 3) * 18;
+    const sway = Math.sin(clock * 1.6 + x * 0.08) * 10;
+    ctx.strokeStyle = height > 70 ? "#1f9a62" : "#3dbe78";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(x, y + 16);
-    ctx.lineTo(x + 8, y - 2);
-    ctx.lineTo(x + 16, y + 16);
+    ctx.moveTo(x + 20, base);
+    ctx.quadraticCurveTo(x + 20 + sway, base - height * 0.55, x + 16 + sway * 1.3, base - height);
+    ctx.stroke();
+    if (base - height < surface + 8) continue;
+    ctx.fillStyle = "#ff7aa2";
+    ctx.beginPath();
+    ctx.arc(x + 8, base - 18, 7, 0, Math.PI * 2);
+    ctx.arc(x + 18, base - 28, 6, 0, Math.PI * 2);
     ctx.fill();
   }
-  const spacing = 92;
-  const flowerOffset = -((scroll * 0.7) % spacing);
-  for (let x = flowerOffset; x < view.w + spacing; x += spacing) {
-    const petal = Math.floor((x + scroll * 0.7) / spacing) % 2 === 0 ? "#ff8fab" : "#ffe27a";
-    drawFlower(x + 30, y + 4, petal);
-  }
 }
 
-function drawFlower(x, y, petal) {
-  ctx.fillStyle = petal;
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
+function screenX(worldX, pace) {
+  const span = SPAN + view.w;
+  let x = worldX - world * (pace / 30);
+  x = ((x % span) + span) % span;
+  return x - 60;
+}
+
+function drawCritter(critter, surface) {
+  const floor = sandTop();
+  const x = screenX(critter.x, critter.pace || 12);
+  if (x < -80 || x > view.w + 80) return;
+  if (critter.kind === "star" || critter.kind === "chest" || critter.kind === "crab" || critter.kind === "shell") {
+    const y = floor - 8;
+    if (critter.kind === "star") drawStar(x, y - 2, critter.color);
+    else if (critter.kind === "chest") drawChest(x, y);
+    else if (critter.kind === "crab") drawCrab(x, y - 4, critter.color);
+    else drawShell(x, y, critter.color);
+    return;
+  }
+  const depth = critter.depth ?? 0.4;
+  const y = surface + 36 + depth * Math.max(40, floor - surface - 80);
+  if (critter.kind === "fish") drawFish(x, y, critter.size || 1, critter.color, critter.dir || 1);
+  else if (critter.kind === "jelly") drawJelly(x, y, critter.size || 1, critter.color);
+  else drawSchool(x, y);
+}
+
+function drawFish(x, y, s, color, dir) {
+  const wag = Math.sin(clock * 7 + x * 0.05) * 3;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir < 0 ? -1 : 1, 1);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(-14 * s, wag);
+  ctx.lineTo(-26 * s, -7 * s + wag);
+  ctx.lineTo(-26 * s, 7 * s + wag);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 15 * s, 8 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(-2 * s, -2 * s, 6 * s, 3 * s, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(6 * s, -2 * s, 2.6 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(7 * s, -2 * s, 1.2 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawJelly(x, y, s, color) {
+  ctx.save();
+  ctx.translate(x, y + Math.sin(clock * 1.8 + x) * 6);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 14 * s, 10 * s, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.8;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  for (let i = -1; i <= 1; i++) {
+    const sway = Math.sin(clock * 3 + i + x) * 6;
     ctx.beginPath();
-    ctx.arc(x + Math.cos(a) * 4, y + Math.sin(a) * 4, 3.2, 0, Math.PI * 2);
+    ctx.moveTo(i * 6 * s, 2);
+    ctx.quadraticCurveTo(i * 6 * s + sway, 16 * s, i * 5 * s + sway * 0.4, 28 * s);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawSchool(x, y) {
+  ctx.fillStyle = "rgba(255,255,255,0.88)";
+  for (let i = 0; i < 6; i++) {
+    const ox = (i % 3) * 12;
+    const oy = Math.floor(i / 3) * 8 + Math.sin(clock * 4 + i) * 2;
+    ctx.beginPath();
+    ctx.ellipse(x + ox, y + oy, 4.5, 2.2, 0.3, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = "#fff4c2";
-  ctx.beginPath();
-  ctx.arc(x, y, 2.3, 0, Math.PI * 2);
-  ctx.fill();
 }
 
-function drawPipe(pipe) {
-  const cap = 8;
-  const capH = 28;
-  const { body, dark, light } = pipe.theme;
-  const bottom = pipe.gapY + pipe.gap;
-  fillRound(pipe.x, -40, pipe.w, pipe.gapY + 40, 0, body);
-  fillRound(pipe.x - cap, pipe.gapY - capH, pipe.w + cap * 2, capH, 12, dark);
-  fillRound(pipe.x, bottom, pipe.w, view.h - bottom + 40, 0, body);
-  fillRound(pipe.x - cap, bottom, pipe.w + cap * 2, capH, 12, dark);
-  ctx.fillStyle = light;
-  ctx.fillRect(pipe.x + 10, 0, 8, Math.max(0, pipe.gapY - capH - 8));
-  ctx.fillRect(pipe.x + 10, bottom + capH + 6, 8, Math.max(0, view.h - bottom - capH - 20));
-  const noteX = pipe.x + pipe.w * 0.5;
-  const noteY = pipe.gapY + pipe.gap * 0.5 + Math.sin(clock * 3 + pipe.x * 0.01) * 4;
-  ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
-  ctx.beginPath();
-  ctx.arc(noteX, noteY, 15, 0, Math.PI * 2);
-  ctx.fill();
-  drawMusicNote(noteX, noteY + 4, 12, "#ef6a2a");
-}
-
-function fillRound(x, y, w, h, r, color) {
-  if (w <= 0 || h <= 0) return;
-  roundRect(x, y, w, h, r);
+function drawStar(x, y, color) {
+  ctx.save();
+  ctx.translate(x, y);
   ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const radius = i % 2 === 0 ? 9 : 4;
+    const px = Math.cos(angle) * radius;
+    const py = Math.sin(angle) * radius;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
   ctx.fill();
+  ctx.restore();
+}
+
+function drawChest(x, y) {
+  ctx.fillStyle = "#c9842a";
+  roundRect(x - 16, y - 16, 32, 18, 4);
+  ctx.fill();
+  ctx.fillStyle = "#f2c14e";
+  ctx.fillRect(x - 16, y - 8, 32, 4);
+  ctx.fillStyle = "#8a5a18";
+  roundRect(x - 14, y - 22, 28, 10, 6);
+  ctx.fill();
+}
+
+function drawCrab(x, y, color) {
+  const pinch = Math.sin(clock * 4 + x) * 2;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, 11, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x - 14, y - 2 + pinch, 4, 0, Math.PI * 2);
+  ctx.arc(x + 14, y - 2 - pinch, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - 4, y - 6);
+  ctx.lineTo(x - 6, y - 12);
+  ctx.moveTo(x + 4, y - 6);
+  ctx.lineTo(x + 6, y - 12);
+  ctx.stroke();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(x - 6, y - 12, 1.4, 0, Math.PI * 2);
+  ctx.arc(x + 6, y - 12, 1.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawShell(x, y, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y - 2, 8, 6, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(180,120,90,0.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(x - 1, y - 2, 4, 0.2, 2.4);
+  ctx.stroke();
 }
 
 function roundRect(x, y, w, h, r) {
@@ -725,35 +745,21 @@ function roundRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawMusicNote(x, y, s, color) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-0.15);
-  ctx.fillStyle = color;
-  ctx.strokeStyle = "rgba(40, 90, 130, 0.25)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, s * 0.62, s * 0.46, -0.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillRect(s * 0.38, -s * 1.45, Math.max(2.5, s * 0.16), s * 1.45);
-  ctx.beginPath();
-  ctx.moveTo(s * 0.38 + Math.max(2.5, s * 0.16), -s * 1.45);
-  ctx.quadraticCurveTo(s * 1.2, -s * 1.05, s * 0.72, -s * 0.45);
-  ctx.lineTo(s * 0.55, -s * 0.7);
-  ctx.quadraticCurveTo(s * 0.95, -s * 1.05, s * 0.5, -s * 1.25);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawBird(x, y, vy, flapPhase, eyeOpen) {
+function drawBird(x, y, vy, flapPhase, eyeOpen, under) {
   const radius = birdRadius();
-  const tilt = Math.max(-0.7, Math.min(0.8, vy * 0.0015));
-  const squash = Math.max(-0.18, Math.min(0.18, vy * 0.0004));
+  const tilt = Math.max(-0.8, Math.min(0.9, vy * 0.0011));
+  const squash = Math.max(-0.18, Math.min(0.18, vy * 0.00035));
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(tilt);
   ctx.scale((1 - squash) * (radius / 22), (1 + squash) * (radius / 22));
+
+  if (!under) {
+    ctx.fillStyle = "rgba(70, 120, 160, 0.16)";
+    ctx.beginPath();
+    ctx.ellipse(0, 26, 16, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.fillStyle = "#ffd045";
   ctx.beginPath();
@@ -799,7 +805,7 @@ function drawBird(x, y, vy, flapPhase, eyeOpen) {
   ctx.ellipse(6, 5, 4.2, 2.6, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  if (eyeOpen) {
+  if (eyeOpen && !under) {
     ctx.fillStyle = "#fff";
     ctx.beginPath();
     ctx.arc(8, -4, 6.5, 0, Math.PI * 2);
@@ -812,7 +818,7 @@ function drawBird(x, y, vy, flapPhase, eyeOpen) {
     ctx.beginPath();
     ctx.arc(11.1, -5.2, 1.2, 0, Math.PI * 2);
     ctx.fill();
-  } else {
+  } else if (!under) {
     ctx.strokeStyle = "#2d2a32";
     ctx.lineWidth = 2;
     ctx.lineCap = "round";
@@ -829,20 +835,42 @@ function drawBird(x, y, vy, flapPhase, eyeOpen) {
   ctx.lineTo(16, 8);
   ctx.closePath();
   ctx.fill();
+
+  if (under) drawMask();
   ctx.restore();
 }
 
+function drawMask() {
+  ctx.strokeStyle = "#1d6f99";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(0, -2, 15, Math.PI * 0.75, Math.PI * 1.55);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(186, 230, 255, 0.62)";
+  ctx.beginPath();
+  ctx.ellipse(9, -3, 8.5, 7, 0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(6, -5.5, 3, Math.PI * 1.1, Math.PI * 1.7);
+  ctx.stroke();
+  ctx.fillStyle = "#2d2a32";
+  ctx.beginPath();
+  ctx.arc(11, -3, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function applyPractice(event) {
-  if (!practice || (state !== "warmup" && state !== "play")) return;
-  if (event.target.closest && event.target.closest("button, .ranges, .card")) return;
+  if (!practice || state !== "listen") return;
+  if (event.target.closest && event.target.closest("button, .card")) return;
   if (event.type === "pointermove" && event.buttons === 0) return;
-  const area = state === "play" ? playBand() : band();
-  const radius = birdRadius();
-  const top = area.top + radius;
-  const bottom = Math.max(top + 40, area.bottom - radius);
-  const t = 1 - (event.clientY - top) / (bottom - top);
-  practiceMidi = Math.round(lowMidi + Math.min(1, Math.max(0, t)) * (highMidi - lowMidi));
-  hearing = true;
+  const area = travel();
+  const t = 1 - (event.clientY - area.top) / (area.bottom - area.top);
+  practiceMidi = Math.round(LOW_MIDI + Math.min(1, Math.max(0, t)) * (HIGH_MIDI - LOW_MIDI));
 }
 
 document.querySelector("#start-mic").addEventListener("click", () => {
@@ -863,7 +891,7 @@ document.querySelector("#start-mic").addEventListener("click", () => {
     .then(() => {
       practice = false;
       practiceMidi = null;
-      setScreen("warmup");
+      setScreen("listen");
     })
     .catch((err) => {
       micStream?.getTracks().forEach((track) => track.stop());
@@ -881,21 +909,8 @@ document.querySelector("#start-practice").addEventListener("click", () => {
   practice = true;
   practiceMidi = null;
   stableMidi = null;
-  setScreen("warmup");
+  setScreen("listen");
 });
-
-document.querySelector("#fly").addEventListener("click", startRun);
-document.querySelector("#again").addEventListener("click", startRun);
-document.querySelector("#retune").addEventListener("click", () => {
-  frozen = false;
-  alive = false;
-  pipes = [];
-  setScreen("warmup");
-});
-
-for (const chip of document.querySelectorAll("[data-low]")) {
-  chip.addEventListener("click", () => setRange(chip));
-}
 
 window.addEventListener("pointerdown", (event) => {
   if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
