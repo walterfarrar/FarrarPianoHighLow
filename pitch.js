@@ -116,3 +116,38 @@ export function detectPitch(samples, sampleRate, options = {}) {
 
   return { frequency, confidence, rms };
 }
+
+// Ignores room noise. A note has to rise well above the recent quiet level
+// and hold one pitch before it is allowed to move the bird.
+export function createNoiseGate() {
+  let noiseFloor = 0.01;
+  let hotFrames = 0;
+  const recent = [];
+
+  return function consider(rms, frequency, confidence, now) {
+    const level = Number.isFinite(rms) ? rms : 0;
+    if (level < noiseFloor) noiseFloor = noiseFloor * 0.75 + level * 0.25;
+    else if (hotFrames === 0) noiseFloor = noiseFloor * 0.99 + level * 0.01;
+    noiseFloor = Math.min(0.06, Math.max(0.0025, noiseFloor));
+
+    const openLevel = noiseFloor * 3.4 + 0.012;
+    const closeLevel = noiseFloor * 1.65 + 0.006;
+    if (level >= openLevel) hotFrames = Math.min(8, hotFrames + 1);
+    else if (level < closeLevel) hotFrames = 0;
+
+    const gateOpen = hotFrames >= 2;
+    const midi = frequency ? Math.round(69 + 12 * Math.log2(frequency / 440)) : null;
+    const clear = gateOpen && midi != null && confidence >= 0.68 && midi >= 18 && midi <= 114;
+    if (clear) recent.push({ midi, now });
+    while (recent.length && now - recent[0].now > 190) recent.shift();
+
+    let acceptedMidi = null;
+    if (!gateOpen) recent.length = 0;
+    else if (recent.length >= 4) {
+      const vals = recent.map((item) => item.midi).sort((a, b) => a - b);
+      if (vals[vals.length - 1] - vals[0] <= 1) acceptedMidi = vals[vals.length >> 1];
+    }
+
+    return { gateOpen, acceptedMidi, noiseFloor, openLevel };
+  };
+}

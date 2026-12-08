@@ -1,4 +1,4 @@
-import { detectPitch, midiFromFrequency, noteLabel } from "./pitch.js";
+import { createNoiseGate, detectPitch, noteLabel } from "./pitch.js";
 
 const LOW_MIDI = 21; // A0, the bottom key of an 88-key piano
 const HIGH_MIDI = 108; // C8, the top key
@@ -34,11 +34,11 @@ let micReadyAt = 0;
 
 let stableMidi = null;
 let hearing = false;
-let lastHeard = -1e9;
+let gateOpen = false;
+const noiseGate = createNoiseGate();
 let lastRms = 0;
 let lastConfidence = 0;
 let lastFrequency = null;
-const recent = [];
 
 let birdX = 180;
 let birdY = 360;
@@ -266,27 +266,20 @@ function updatePitch(now) {
   const result = detectPitch(buffer, audioCtx.sampleRate, {
     minHz: 25,
     maxHz: 4500,
-    rmsThreshold: 0.0015,
-    threshold: 0.2,
+    rmsThreshold: 0.0008,
+    threshold: 0.15,
   });
   lastRms = result.rms;
   lastConfidence = result.confidence;
   lastFrequency = result.frequency;
 
-  if (result.frequency && result.confidence >= 0.5) {
-    const midi = Math.round(midiFromFrequency(result.frequency));
-    recent.push({ midi, now });
-    lastHeard = now;
-  }
-  while (recent.length && now - recent[0].now > 80) recent.shift();
-
-  if (now - lastHeard > 180) {
-    hearing = false;
-    recent.length = 0;
-  } else if (recent.length) {
-    const vals = recent.map((item) => item.midi).sort((a, b) => a - b);
-    stableMidi = vals[vals.length >> 1];
+  const decision = noiseGate(result.rms, result.frequency, result.confidence, now);
+  gateOpen = decision.gateOpen;
+  if (decision.acceptedMidi != null) {
+    stableMidi = decision.acceptedMidi;
     hearing = true;
+  } else if (!gateOpen) {
+    hearing = false;
   }
 
   if (debugOn) {
@@ -313,6 +306,7 @@ function paintLevel() {
   if (!bar) return;
   const amount = Math.max(0, Math.min(1, lastRms / 0.12));
   bar.style.width = `${Math.round(amount * 100)}%`;
+  bar.style.background = gateOpen ? "#3ecf6e" : "#d5e7f2";
 }
 
 function refreshNoteUi() {
@@ -324,7 +318,7 @@ function refreshNoteUi() {
     dot.classList.remove("hot");
     if (practice) listenStatus.textContent = "Drag up for the sky, down for the sea";
     else if (audioCtx && audioCtx.state === "suspended") listenStatus.textContent = "Tap the screen once to wake the microphone";
-    else if (lastRms > 0.008) listenStatus.textContent = "Heard something — try one clear note";
+    else if (lastRms > 0.008) listenStatus.textContent = gateOpen ? "Heard something — try one clear note" : "Background noise. Play a clearer note.";
     else if (micReadyAt && performance.now() - micReadyAt > 2000) listenStatus.textContent = "Mic is on. Play louder, or hold the phone closer.";
     else listenStatus.textContent = "Middle C rests on the water";
     return;
@@ -1142,19 +1136,8 @@ function drawBird(x, y, vy, flapPhase, eyeOpen, under) {
   ctx.ellipse(6, 5, 4.2, 2.6, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  if (eyeOpen && !under) {
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(8, -4, 6.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#2d2a32";
-    ctx.beginPath();
-    ctx.arc(10, -4, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(11.1, -5.2, 1.2, 0, Math.PI * 2);
-    ctx.fill();
+  if (!under && eyeOpen) {
+    drawEye();
   } else if (!under) {
     ctx.strokeStyle = "#2d2a32";
     ctx.lineWidth = 2;
@@ -1177,28 +1160,73 @@ function drawBird(x, y, vy, flapPhase, eyeOpen, under) {
   ctx.restore();
 }
 
-function drawMask() {
-  ctx.strokeStyle = "#1d6f99";
-  ctx.lineWidth = 3;
-  ctx.lineCap = "round";
+function drawEye() {
+  ctx.fillStyle = "#fff";
   ctx.beginPath();
-  ctx.arc(0, -2, 15, Math.PI * 0.75, Math.PI * 1.55);
-  ctx.stroke();
-  ctx.fillStyle = "rgba(186, 230, 255, 0.62)";
-  ctx.beginPath();
-  ctx.ellipse(9, -3, 8.5, 7, 0.05, 0, Math.PI * 2);
+  ctx.arc(8, -4, 6.5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.stroke();
-  ctx.strokeStyle = "rgba(255,255,255,0.9)";
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.arc(6, -5.5, 3, Math.PI * 1.1, Math.PI * 1.7);
-  ctx.stroke();
   ctx.fillStyle = "#2d2a32";
   ctx.beginPath();
-  ctx.arc(11, -3, 2.2, 0, Math.PI * 2);
+  ctx.arc(10, -4, 3, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(11.1, -5.2, 1.2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawMask() {
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  ctx.strokeStyle = "#1f86a4";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(-1, 1, 16, Math.PI * 0.72, Math.PI * 1.42);
+  ctx.stroke();
+
+  ctx.strokeStyle = "#49c4dc";
+  ctx.lineWidth = 4.6;
+  ctx.beginPath();
+  ctx.moveTo(1, -10);
+  ctx.quadraticCurveTo(-4, -18, -8, -24);
+  ctx.lineTo(-8, -31);
+  ctx.stroke();
+  ctx.fillStyle = "#b8f0fb";
+  ctx.strokeStyle = "#1b7590";
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  ctx.ellipse(-8, -32.5, 3.6, 2.4, -0.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#1a6c84";
+  ctx.beginPath();
+  ctx.ellipse(-8, -32.5, 1.4, 0.8, -0.15, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#2aa8c6";
+  ctx.beginPath();
+  ctx.ellipse(7.5, -3.5, 11.2, 8.6, 0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(8, -3.6, 8.4, 6.2, 0.05, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = "rgba(186, 228, 242, 0.45)";
+  ctx.fillRect(-10, -16, 36, 28);
+  drawEye();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.ellipse(8, -3.6, 8.4, 6.2, 0.05, 0, Math.PI * 2);
+  ctx.strokeStyle = "#146f88";
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(255,255,255,0.95)";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(5.2, -5.4, 3.1, Math.PI * 1.15, Math.PI * 1.75);
+  ctx.stroke();
 }
 
 function applyPractice(event) {
